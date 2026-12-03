@@ -71,6 +71,7 @@
                             <Border x:Name="B4" Margin="3" Height="42" CornerRadius="8" Background="#333333"><TextBlock Text="LB" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                             <Border x:Name="B5" Margin="3" Height="42" CornerRadius="8" Background="#333333"><TextBlock Text="RB" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                         </UniformGrid>
+                        <TextBlock x:Name="TxtExtra" Margin="0,6,0,0" Foreground="#FF9A5A"/>
                     </StackPanel>
                 </Border>
 
@@ -78,6 +79,7 @@
                     <StackPanel>
                         <TextBlock Text="Связь" FontWeight="Bold"/>
                         <TextBlock x:Name="TxtStats" Margin="0,6,0,6"/>
+                        <TextBlock x:Name="TxtBt" Margin="0,0,0,6" TextWrapping="Wrap"/>
                         <TextBlock x:Name="TxtIps"/>
                     </StackPanel>
                 </Border>
@@ -101,6 +103,9 @@
 
                         <Grid Margin="0,8,0,0"><TextBlock Text="Сглаживание"/><TextBlock x:Name="LblSmooth" HorizontalAlignment="Right"/></Grid>
                         <Slider x:Name="SSmooth" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnSlider"/>
+
+                        <Grid Margin="0,8,0,0"><TextBlock Text="Скорость мыши (сенсорное поле)"/><TextBlock x:Name="LblMouse" HorizontalAlignment="Right"/></Grid>
+                        <Slider x:Name="SMouse" Minimum="0.3" Maximum="5" TickFrequency="0.1" IsSnapToTickEnabled="True" ValueChanged="OnSlider"/>
 
                         <CheckBox x:Name="ChkInvert" Content="Инвертировать руль" Foreground="#EEEEEE" Margin="0,12,0,0" Click="OnCheck"/>
                         <Button Content="Сбросить настройки" Margin="0,12,0,0" Padding="8,4" HorizontalAlignment="Left" Click="OnReset"/>

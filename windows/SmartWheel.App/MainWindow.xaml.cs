@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         SDead.Value = _settings.Deadzone;
         SCurve.Value = _settings.Curve;
         SSmooth.Value = _settings.SmoothingMs;
+        SMouse.Value = _settings.MouseSpeed;
         ChkInvert.IsChecked = _settings.Invert;
         _loading = false;
         UpdateLabels();
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
         _settings.Deadzone = (float)SDead.Value;
         _settings.Curve = (float)Math.Round(SCurve.Value, 1);
         _settings.SmoothingMs = (float)SSmooth.Value;
+        _settings.MouseSpeed = (float)Math.Round(SMouse.Value, 1);
         _settings.Invert = ChkInvert.IsChecked == true;
         UpdateLabels();
         _dirty = true;
@@ -67,6 +69,7 @@ public partial class MainWindow : Window
         LblDead.Text = $"{SDead.Value:F0}%";
         LblCurve.Text = $"{SCurve.Value:F1}";
         LblSmooth.Text = $"{SSmooth.Value:F0} мс";
+        LblMouse.Text = $"x{SMouse.Value:F1}";
     }
 
     void OnSlider(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplySettings();
@@ -80,6 +83,7 @@ public partial class MainWindow : Window
         SDead.Value = d.Deadzone;
         SCurve.Value = d.Curve;
         SSmooth.Value = d.SmoothingMs;
+        SMouse.Value = d.MouseSpeed;
         ChkInvert.IsChecked = d.Invert;
         _loading = false;
         ApplySettings();
@@ -138,6 +142,14 @@ public partial class MainWindow : Window
         ushort b = e.Buttons;
         for (int i = 0; i < _boxes.Length; i++)
             _boxes[i].Background = (b & (1 << i)) != 0 ? OnBrush : OffBrush;
+
+        TxtBt.Text = e.BtError != null ? "Bluetooth недоступен: " + e.BtError : e.BtStatus;
+
+        string[] extraNames = { "Back", "Start", "Вверх", "Вниз", "Влево", "Вправо", "L3", "R3", "ЛКМ", "ПКМ" };
+        var pressed = new List<string>();
+        for (int i = 0; i < extraNames.Length; i++)
+            if ((b & (1 << (6 + i))) != 0) pressed.Add(extraNames[i]);
+        TxtExtra.Text = pressed.Count > 0 ? "Нажато: " + string.Join(", ", pressed) : "";
 
         TxtStats.Text = $"{e.PacketsPerSec} пак/с    макс. пауза {e.MaxGapMs:F1} мс    потеряно {e.Lost}    рывков>50мс {e.Spikes}";
 

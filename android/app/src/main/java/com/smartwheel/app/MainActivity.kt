@@ -1,31 +1,47 @@
 package com.smartwheel.app
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,13 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -57,15 +77,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Полный экран без системных панелей
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        c.hide(WindowInsetsCompat.Type.systemBars())
+
         steering = SteeringSensor(this)
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                    else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifiLock = wm.createWifiLock(mode, "smartwheel").apply { setReferenceCounted(false) }
         steering.onAngle = { link.value = it }
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { WheelScreen(link, steering) }
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) { WheelScreen(link, steering) }
             }
         }
     }
@@ -84,70 +111,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Педаль: положение пальца по вертикали задаёт силу (низ = 0, верх = 100%). */
-@Composable
-fun Pedal(label: String, color: Color, modifier: Modifier, onValue: (Float) -> Unit) {
-    var v by remember { mutableFloatStateOf(0f) }
-    Box(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF1E1E1E))
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val ch = event.changes.firstOrNull { it.pressed }
-                        if (ch != null) {
-                            val f = (1f - ch.position.y / size.height).coerceIn(0f, 1f)
-                            v = f
-                            onValue(f)
-                            ch.consume()
-                        } else if (v != 0f) {
-                            v = 0f
-                            onValue(0f)
-                        }
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(color, topLeft = Offset(0f, size.height * (1f - v)), size = Size(size.width, size.height * v))
-        }
-        Text(label + "\n" + (v * 100).toInt() + "%", fontSize = 18.sp)
-    }
-}
-
-/** Кнопка: пока палец на ней, кнопка геймпада нажата. */
-@Composable
-fun GameButton(label: String, bit: Int, link: Link, modifier: Modifier) {
-    var down by remember { mutableStateOf(false) }
-    Box(
-        modifier
-            .height(64.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (down) Color(0xFFFF5A1F) else Color(0xFF333333))
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    down = true
-                    link.setButton(bit, true)
-                    try { tryAwaitRelease() } finally {
-                        down = false
-                        link.setButton(bit, false)
-                    }
-                })
-            },
-        contentAlignment = Alignment.Center
-    ) { Text(label, fontSize = 13.sp) }
-}
-
 @Composable
 fun WheelScreen(link: Link, steering: SteeringSensor) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("sw", 0) }
+    val adapter: BluetoothAdapter? = remember {
+        (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+    }
 
     var ip by remember { mutableStateOf(prefs.getString("ip", "192.168.1.100") ?: "") }
+    var transport by remember { mutableStateOf(prefs.getString("transport", "udp") ?: "udp") }
+    var btAddr by remember { mutableStateOf(prefs.getString("btAddr", "") ?: "") }
+    var showSettings by remember { mutableStateOf(false) }
+    var btHint by remember { mutableStateOf<String?>(null) }
+
     var running by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(false) }
     var sent by remember { mutableLongStateOf(0L) }
     var rtt by remember { mutableFloatStateOf(-1f) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -156,10 +135,43 @@ fun WheelScreen(link: Link, steering: SteeringSensor) {
     var upZ by remember { mutableFloatStateOf(0f) }
     var invert by remember { mutableStateOf(steering.invert) }
 
+    fun hasBtPermission(): Boolean =
+        Build.VERSION.SDK_INT < 31 ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    var btGranted by remember { mutableStateOf(hasBtPermission()) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        btGranted = granted
+    }
+
+    fun pairedDevices(): List<BluetoothDevice> = try {
+        adapter?.bondedDevices?.toList() ?: emptyList()
+    } catch (e: SecurityException) { emptyList() }
+
+    fun nameOf(d: BluetoothDevice): String = try { d.name ?: d.address } catch (e: SecurityException) { d.address }
+
+    fun toggleConnection() {
+        if (running) { link.stop(); return }
+        if (transport == "udp") {
+            link.startUdp(ip.trim(), 9876)
+        } else {
+            if (adapter == null) { btHint = "В телефоне нет Bluetooth"; showSettings = true; return }
+            if (!btGranted) {
+                if (Build.VERSION.SDK_INT >= 31) permLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                return
+            }
+            if (!adapter.isEnabled) { btHint = "Включите Bluetooth на телефоне"; showSettings = true; return }
+            val dev = pairedDevices().firstOrNull { it.address == btAddr }
+            if (dev == null) { btHint = "Выберите ПК из списка сопряжённых устройств"; showSettings = true; return }
+            btHint = null
+            link.startBluetooth(adapter, dev)
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             delay(50)
             running = link.running
+            connected = link.connected
             sent = link.sent
             rtt = link.rttMs
             err = link.error
@@ -169,68 +181,168 @@ fun WheelScreen(link: Link, steering: SteeringSensor) {
         }
     }
 
-    Row(
-        Modifier.fillMaxSize().padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Pedal("ТОРМОЗ", Color(0xFFD32F2F), Modifier.weight(1f).fillMaxHeight()) { link.brake = it }
+    val statusText = when {
+        err != null -> "ОШИБКА: " + err
+        !running -> "ОТКЛЮЧЕНО"
+        !connected -> "ПОДКЛЮЧЕНИЕ…"
+        rtt >= 0 -> (if (transport == "bt") "BLUETOOTH · " else "СВЯЗЬ · ") + "%.0f".format(rtt) + " мс"
+        else -> "НЕТ ОТВЕТА ОТ ПК"
+    }
+    val ledColor = when {
+        err != null -> Color(0xFFFF3B30)
+        running && connected && rtt >= 0 -> Color(0xFF34C759)
+        running -> Color(0xFFFFCC00)
+        else -> Color(0xFF6A6A78)
+    }
 
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B0F), Color(0xFF181821))))
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // ТОРМОЗ
+        BrakePedal(Modifier.weight(1.1f).fillMaxHeight()) { link.brake = it }
+
+        // левый блок: LB и D-pad
         Column(
-            Modifier.weight(2.6f).fillMaxHeight(),
+            Modifier.weight(1.25f).fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            PillBtn("LB", 4, link, 100.dp, 40.dp, 16)
+            DPad(link)
+        }
+
+        // центр: статус, шкала, мышь
+        Column(
+            Modifier.weight(2.7f).fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = ip,
-                    onValueChange = { ip = it; prefs.edit().putString("ip", it).apply() },
-                    label = { Text("IP компьютера") },
-                    singleLine = true,
-                    enabled = !running,
-                    modifier = Modifier.weight(1f)
+            Row(Modifier.fillMaxWidth().weight(0.16f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(12.dp).clip(CircleShape).background(ledColor))
+                Text(
+                    statusText, color = Color(0xFFDDDDE6), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
-                Button(onClick = { if (running) link.stop() else link.start(ip.trim(), 9876) }) {
-                    Text(if (running) "Стоп" else "Старт")
-                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (running) Color(0xFFB3261E) else Color(0xFF1F8F3A))
+                        .clickable { toggleConnection() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) { Text(if (running) "СТОП" else "СТАРТ", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFF22222A))
+                        .clickable { showSettings = true }
+                        .padding(8.dp)
+                ) { Text("⚙", fontSize = 18.sp) }
             }
-            Text(
-                (if (rtt >= 0) "RTT " + "%.1f".format(rtt) + " мс" else "нет ответа от ПК") +
-                    "  |  пакетов $sent  |  датчик $hz Гц",
-                fontSize = 13.sp
-            )
-            err?.let { Text("Ошибка: $it", color = Color.Red, fontSize = 13.sp) }
-            if (!steering.available) Text("Нет нужного датчика", color = Color.Red, fontSize = 13.sp)
-            if (abs(upZ) > 0.6f) Text("Держите телефон вертикально, экраном к себе", color = Color.Yellow, fontSize = 13.sp)
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("%.1f".format(angle) + "°", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.width(130.dp))
-                Canvas(Modifier.weight(1f).height(28.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    drawRect(Color(0xFF2A2A2A), size = size)
-                    drawRect(Color.White, topLeft = Offset(w / 2 - 2f, 0f), size = Size(4f, h))
-                    val x = w / 2 + (angle.coerceIn(-90f, 90f) / 90f) * (w / 2)
-                    drawRect(Color(0xFFFF5A1F), topLeft = Offset(x - 8f, 0f), size = Size(16f, h))
+            Row(Modifier.weight(0.52f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillBtn("BACK", 6, link, 58.dp, 30.dp, 11)
+                SteeringGauge(angle, abs(upZ) > 0.6f, Modifier.size(150.dp))
+                PillBtn("START", 7, link, 58.dp, 30.dp, 11)
+            }
+
+            Row(Modifier.fillMaxWidth().weight(0.32f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MousePad(link, Modifier.weight(1f).fillMaxHeight())
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PillBtn("ЛКМ", 14, link, 62.dp, 34.dp, 12)
+                    PillBtn("ПКМ", 15, link, 62.dp, 34.dp, 12)
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { steering.calibrate() }) { Text("Центр руля") }
-                Checkbox(
-                    checked = invert,
-                    onCheckedChange = { invert = it; steering.invert = it },
-                    modifier = Modifier.padding(start = 12.dp)
-                )
-                Text("Инвертировать руль")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GameButton("A\nВверх", 0, link, Modifier.weight(1f))
-                GameButton("X\nВниз", 2, link, Modifier.weight(1f))
-                GameButton("B\nРучник", 1, link, Modifier.weight(1f))
-                GameButton("Y", 3, link, Modifier.weight(1f))
-                GameButton("LB\nСцепл.", 4, link, Modifier.weight(1f))
-                GameButton("RB", 5, link, Modifier.weight(1f))
             }
         }
 
-        Pedal("ГАЗ", Color(0xFF2E7D32), Modifier.weight(1f).fillMaxHeight()) { link.throttle = it }
+        // правый блок: RB и ABXY
+        Column(
+            Modifier.weight(1.25f).fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            PillBtn("RB", 5, link, 100.dp, 40.dp, 16)
+            AbxyCluster(link)
+        }
+
+        // ГАЗ
+        GasPedal(Modifier.weight(0.95f).fillMaxHeight()) { link.throttle = it }
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Готово") } },
+            title = { Text("Настройки") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Способ подключения", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val pick = { t: String -> transport = t; prefs.edit().putString("transport", t).apply(); if (running) link.stop() }
+                        if (transport == "udp") Button(onClick = {}) { Text("Wi-Fi / USB") }
+                        else OutlinedButton(onClick = { pick("udp") }) { Text("Wi-Fi / USB") }
+                        if (transport == "bt") Button(onClick = {}) { Text("Bluetooth") }
+                        else OutlinedButton(onClick = { pick("bt") }) { Text("Bluetooth") }
+                    }
+
+                    if (transport == "udp") {
+                        OutlinedTextField(
+                            value = ip,
+                            onValueChange = { ip = it; prefs.edit().putString("ip", it).apply() },
+                            label = { Text("IP-адрес компьютера") },
+                            singleLine = true
+                        )
+                        Text("USB: включите на телефоне USB-модем и введите IP, который показывает программа на ПК.", fontSize = 12.sp, color = Color(0xFF9A9AA8))
+                    } else {
+                        var menuOpen by remember { mutableStateOf(false) }
+                        val paired = remember(showSettings, btGranted) { pairedDevices() }
+                        val selected = paired.firstOrNull { it.address == btAddr }
+                        Box {
+                            OutlinedButton(onClick = {
+                                if (!btGranted) { if (Build.VERSION.SDK_INT >= 31) permLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+                                else menuOpen = true
+                            }) { Text(if (selected != null) nameOf(selected) else "Выбрать ПК из сопряжённых") }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (paired.isEmpty()) {
+                                    DropdownMenuItem(text = { Text("Нет сопряжённых устройств") }, onClick = { menuOpen = false })
+                                }
+                                paired.forEach { d ->
+                                    DropdownMenuItem(
+                                        text = { Text(nameOf(d)) },
+                                        onClick = {
+                                            btAddr = d.address
+                                            prefs.edit().putString("btAddr", d.address).apply()
+                                            menuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "1) Сопрягите телефон с ПК (Bluetooth в настройках Windows и Android).\n" +
+                                "2) В программе на ПК должно быть «Bluetooth: ждёт телефон».\n" +
+                                "3) Выберите ПК здесь и нажмите СТАРТ.",
+                            fontSize = 12.sp, color = Color(0xFF9A9AA8)
+                        )
+                        btHint?.let { Text(it, color = Color(0xFFFFCC00), fontSize = 12.sp) }
+                    }
+
+                    Text("Руль", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { steering.calibrate() }) { Text("Центр руля") }
+                        Checkbox(
+                            checked = invert,
+                            onCheckedChange = { invert = it; steering.invert = it },
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                        Text("Инвертировать")
+                    }
+                    Text("Датчик: $hz Гц   ·   пакетов: $sent", fontSize = 12.sp, color = Color(0xFF9A9AA8))
+                }
+            }
+        )
     }
 }

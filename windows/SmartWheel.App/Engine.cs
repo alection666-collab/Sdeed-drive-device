@@ -22,7 +22,10 @@ public sealed class Engine : IDisposable
     static readonly Xbox360Button[] ButtonMap =
     {
         Xbox360Button.A, Xbox360Button.B, Xbox360Button.X,
-        Xbox360Button.Y, Xbox360Button.LeftShoulder, Xbox360Button.RightShoulder
+        Xbox360Button.Y, Xbox360Button.LeftShoulder, Xbox360Button.RightShoulder,
+        Xbox360Button.Back, Xbox360Button.Start,
+        Xbox360Button.Up, Xbox360Button.Down, Xbox360Button.Left, Xbox360Button.Right,
+        Xbox360Button.LeftThumb, Xbox360Button.RightThumb
     };
 
     readonly Settings _s;
@@ -41,10 +44,19 @@ public sealed class Engine : IDisposable
     volatile bool _idleApplied;
     float _filt;
 
+    readonly object _procLock = new();
+    uint _last;
+    bool _first = true;
+    long _lastTs;
+    ushort _prevMouseBtn;
+    float _mouseRemX, _mouseRemY;
+    BtServer? _bt;
+
     // --- Состояние для окна ---
     public string? PadError { get; private set; }
     public string? NetError { get; private set; }
     public bool PadOk => _pad != null;
+    public string BtStatus => _bt?.Status ?? "Bluetooth: не запущен";
     public bool Connected => Environment.TickCount64 - Interlocked.Read(ref _lastTick) < 500;
 
     public float RawAngle;           // угол телефона, градусы
@@ -93,15 +105,24 @@ public sealed class Engine : IDisposable
         _thread = new Thread(Loop) { IsBackground = true, Name = "sw-udp", Priority = ThreadPriority.AboveNormal };
         _thread.Start();
         _timer = new System.Threading.Timer(_ => Tick(), null, 50, 50);
+
+        try
+        {
+            _bt = new BtServer(HandlePacket);
+            _bt.Start();
+        }
+        catch (Exception ex)
+        {
+            _bt = null;
+            BtError = ex.Message;
+        }
     }
+
+    public string? BtError { get; private set; }
 
     void Loop()
     {
         var remote = new IPEndPoint(IPAddress.Any, 0);
-        uint last = 0;
-        bool first = true;
-        long lastTs = 0;
-
         while (_run)
         {
             byte[] data;
@@ -109,31 +130,43 @@ public sealed class Engine : IDisposable
             catch (SocketException) { if (!_run) break; continue; }
             catch (ObjectDisposedException) { break; }
 
-            if (data.Length < PacketSize || data[0] != (byte)'S' || data[1] != (byte)'W' || data[2] != 2) continue;
+            if (HandlePacket(data))
+            {
+                try { _udp.Send(data, data.Length, remote); } catch { } // эхо: телефон меряет задержку
+            }
+        }
+    }
 
-            try { _udp.Send(data, data.Length, remote); } catch { } // эхо: телефон меряет задержку
+    /// <summary>Обработка одного пакета (из UDP или Bluetooth). Возвращает false, если пакет не наш.</summary>
+    bool HandlePacket(byte[] data)
+    {
+        if (data.Length < PacketSize || data[0] != (byte)'S' || data[1] != (byte)'W' || data[2] != 2) return false;
 
+        lock (_procLock)
+        {
             long now = Stopwatch.GetTimestamp();
-            double dtMs = lastTs == 0 ? 10.0 : (now - lastTs) * 1000.0 / Stopwatch.Frequency;
-            lastTs = now;
+            double dtMs = _lastTs == 0 ? 10.0 : (now - _lastTs) * 1000.0 / Stopwatch.Frequency;
+            _lastTs = now;
 
             uint seq = BitConverter.ToUInt32(data, 4);
             float angle = BitConverter.ToSingle(data, 12);
             byte thr = data[16];
             byte brk = data[17];
             ushort btn = BitConverter.ToUInt16(data, 18);
+            short mdx = BitConverter.ToInt16(data, 20);
+            short mdy = BitConverter.ToInt16(data, 22);
 
-            bool newSession = first || (seq < last && last - seq > 100);
+            bool newSession = _first || (seq < _last && _last - seq > 100);
             if (newSession)
             {
-                first = false; Lost = 0; Spikes = 0; last = seq; _filt = 0;
+                _first = false; Lost = 0; Spikes = 0; _last = seq; _filt = 0;
             }
             else
             {
-                if (seq > last)
+                if (seq > _last)
                 {
-                    if (seq > last + 1) Lost += (long)(seq - last - 1);
-                    last = seq;
+                    if (seq > _last + 1) Lost += (long)(seq - _last - 1);
+                    _last = seq;
                 }
                 if (dtMs > 50) Spikes++;
                 long gapUs = (long)(dtMs * 1000.0);
@@ -146,7 +179,42 @@ public sealed class Engine : IDisposable
             _idleApplied = false;
 
             if (!TestMode)
+            {
                 ApplyOutput(ProcessSteer(angle, Math.Min(dtMs, 100.0)), thr, brk, btn);
+                ApplyMouse(mdx, mdy, btn);
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Сенсорное поле телефона -> курсор мыши, биты 14/15 -> ЛКМ/ПКМ.</summary>
+    void ApplyMouse(short dx, short dy, ushort btn)
+    {
+        if (dx != 0 || dy != 0)
+        {
+            float fx = dx * _s.MouseSpeed + _mouseRemX;
+            float fy = dy * _s.MouseSpeed + _mouseRemY;
+            int ix = (int)fx;
+            int iy = (int)fy;
+            _mouseRemX = fx - ix;
+            _mouseRemY = fy - iy;
+            MouseInjector.Move(ix, iy);
+        }
+
+        ushort mb = (ushort)(btn & 0xC000);
+        ushort changed = (ushort)(mb ^ _prevMouseBtn);
+        if ((changed & 0x4000) != 0) MouseInjector.Button(true, (mb & 0x4000) != 0);
+        if ((changed & 0x8000) != 0) MouseInjector.Button(false, (mb & 0x8000) != 0);
+        _prevMouseBtn = mb;
+    }
+
+    void ReleaseMouse()
+    {
+        lock (_procLock)
+        {
+            if ((_prevMouseBtn & 0x4000) != 0) MouseInjector.Button(true, false);
+            if ((_prevMouseBtn & 0x8000) != 0) MouseInjector.Button(false, false);
+            _prevMouseBtn = 0;
         }
     }
 
@@ -204,6 +272,7 @@ public sealed class Engine : IDisposable
             _idleApplied = true; // нет связи: руль в центр, педали и кнопки отпущены
             _filt = 0;
             ApplyOutput(0, 0, 0, 0);
+            ReleaseMouse();
         }
     }
 
@@ -226,7 +295,9 @@ public sealed class Engine : IDisposable
         _timer?.Dispose();
         try { _udp?.Close(); } catch { }
         _thread?.Join(500);
+        try { _bt?.Dispose(); } catch { }
         try { ApplyOutput(0, 0, 0, 0); } catch { }
+        try { ReleaseMouse(); } catch { }
         try { _pad?.Disconnect(); } catch { }
         try { _vigem?.Dispose(); } catch { }
     }

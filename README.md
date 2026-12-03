@@ -34,3 +34,10 @@ GitHub -> вкладка Actions -> Build Android -> Artifacts -> smartwheel-deb
 - Готовый exe: GitHub -> Actions -> Build Windows -> Artifacts -> SmartWheel-windows (скачать, распаковать, запустить SmartWheel.exe).
 - Или из исходников: в папке `windows/SmartWheel.App` выполнить `dotnet run`.
 Настройки (угол, мёртвая зона, кривая, сглаживание, инверсия) сохраняются в %AppData%\SmartWheel\settings.json.
+
+## Bluetooth, мышь, новый интерфейс телефона
+- Bluetooth: сопрягите телефон с ПК (настройки Bluetooth Windows и Android), запустите SmartWheel.exe (в окне должно быть
+  «Bluetooth: ждёт телефон»), в приложении: шестерёнка -> Bluetooth -> выбрать ПК -> СТАРТ.
+- Сенсорное поле «МЫШЬ» двигает курсор на ПК (скорость настраивается в окне), касание = левый клик, кнопки ЛКМ/ПКМ рядом.
+- Тормоз срабатывает сразу на 100% при касании педали.
+- Кнопки как на геймпаде Xbox: ABXY, LB/RB, D-pad, BACK/START.

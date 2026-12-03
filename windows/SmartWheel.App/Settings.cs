@@ -15,6 +15,8 @@ public sealed class Settings
     /// <summary>Сглаживание (постоянная времени фильтра), мс. 0 = выключено.</summary>
     public float SmoothingMs { get; set; } = 15f;
     public bool Invert { get; set; }
+    /// <summary>Множитель скорости курсора мыши от сенсорного поля телефона.</summary>
+    public float MouseSpeed { get; set; } = 1.5f;
 
     static string FilePath => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SmartWheel", "settings.json");
@@ -30,6 +32,7 @@ public sealed class Settings
                 s.Deadzone = Math.Clamp(s.Deadzone, 0f, 30f);
                 s.Curve = Math.Clamp(s.Curve, 0.5f, 3f);
                 s.SmoothingMs = Math.Clamp(s.SmoothingMs, 0f, 100f);
+                s.MouseSpeed = Math.Clamp(s.MouseSpeed, 0.3f, 5f);
                 return s;
             }
         }
