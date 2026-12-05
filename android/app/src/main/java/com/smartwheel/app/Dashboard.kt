@@ -347,51 +347,46 @@ fun MousePad(link: Link, modifier: Modifier) {
 }
 
 /**
- * Плавающий стик 360°: появляется там, где коснулись зоны, и работает как настоящий джойстик.
+ * Плавающий стик 360°: зона касания невидимая; стик появляется только под пальцем, как на настоящем джойстике.
  * onValue(x, y): -1..1, вправо и вверх = положительные значения. При отпускании возвращается (0, 0).
  */
 @Composable
-fun FloatingStick(modifier: Modifier, label: String, onValue: (Float, Float) -> Unit) {
+fun FloatingStick(modifier: Modifier, onValue: (Float, Float) -> Unit) {
     val radiusPx = with(LocalDensity.current) { 54.dp.toPx() }
     var active by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var knob by remember { mutableStateOf(Offset.Zero) }
     Box(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x12FFFFFF))
-            .border(1.5.dp, if (active) Orange else Color(0xFF30303A), RoundedCornerShape(18.dp))
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.pressed }
-                        if (ch != null) {
-                            if (!active) {
-                                active = true
-                                val maxX = (size.width - radiusPx).coerceAtLeast(radiusPx)
-                                val maxY = (size.height - radiusPx).coerceAtLeast(radiusPx)
-                                origin = Offset(ch.position.x.coerceIn(radiusPx, maxX), ch.position.y.coerceIn(radiusPx, maxY))
-                            }
-                            var dx = ch.position.x - origin.x
-                            var dy = ch.position.y - origin.y
-                            val len = hypot(dx, dy)
-                            if (len > radiusPx) {
-                                dx *= radiusPx / len
-                                dy *= radiusPx / len
-                            }
-                            knob = Offset(dx, dy)
-                            onValue(dx / radiusPx, -dy / radiusPx)
-                        } else if (active) {
-                            active = false
-                            knob = Offset.Zero
-                            onValue(0f, 0f)
+        modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.pressed }
+                    if (ch != null) {
+                        if (!active) {
+                            active = true
+                            val maxX = (size.width - radiusPx).coerceAtLeast(radiusPx)
+                            val maxY = (size.height - radiusPx).coerceAtLeast(radiusPx)
+                            origin = Offset(ch.position.x.coerceIn(radiusPx, maxX), ch.position.y.coerceIn(radiusPx, maxY))
                         }
-                        ev.changes.forEach { it.consume() }
+                        var dx = ch.position.x - origin.x
+                        var dy = ch.position.y - origin.y
+                        val len = hypot(dx, dy)
+                        if (len > radiusPx) {
+                            dx *= radiusPx / len
+                            dy *= radiusPx / len
+                        }
+                        knob = Offset(dx, dy)
+                        onValue(dx / radiusPx, -dy / radiusPx)
+                    } else if (active) {
+                        active = false
+                        knob = Offset.Zero
+                        onValue(0f, 0f)
                     }
+                    ev.changes.forEach { it.consume() }
                 }
-            },
-        contentAlignment = Alignment.Center
+            }
+        }
     ) {
         Canvas(Modifier.fillMaxSize()) {
             if (active) {
@@ -417,16 +412,70 @@ fun FloatingStick(modifier: Modifier, label: String, onValue: (Float, Float) -> 
                 drawCircle(Orange, radius = kr, center = kc, style = Stroke(width = 4f))
             }
         }
-        if (active) {
-            Text(
-                label, color = Color(0xFF8A8A98), fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+    }
+}
+
+/** Рычаг ручного тормоза (это кнопка A): пока палец на рычаге, он поднят и A нажата. */
+@Composable
+fun HandbrakeLever(link: Link, modifier: Modifier = Modifier) {
+    var down by remember { mutableStateOf(false) }
+    val pull by animateFloatAsState(if (down) 1f else 0f, tween(70), label = "handbrake")
+    Box(
+        modifier
+            .width(104.dp)
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF14141A))
+            .border(1.5.dp, if (down) Color(0xFFFF3B30) else Color(0xFF3A3A45), RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    down = true
+                    link.setButton(0, true)
+                    try { tryAwaitRelease() } finally {
+                        down = false
+                        link.setButton(0, false)
+                    }
+                })
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val pivot = Offset(w * 0.16f, h * 0.74f)
+            val len = w * 0.68f
+            // основание
+            drawRoundRect(
+                Color(0xFF2A2A33), topLeft = Offset(w * 0.05f, h * 0.76f),
+                size = Size(w * 0.90f, h * 0.17f), cornerRadius = CornerRadius(10f, 10f)
             )
-        } else {
-            Text(
-                label + "\nкоснитесь зоны", color = Color(0xFF5A5A68), fontSize = 11.sp,
-                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-            )
+            // зубья храповика по дуге
+            for (i in 0..8) {
+                val a = Math.toRadians(8.0 + i * 7.0)
+                val r1 = len * 0.90f
+                val r2 = len * 0.99f
+                drawLine(
+                    Color(0xFF5A5A66),
+                    Offset(pivot.x + (cos(a) * r1).toFloat(), pivot.y - (sin(a) * r1).toFloat()),
+                    Offset(pivot.x + (cos(a) * r2).toFloat(), pivot.y - (sin(a) * r2).toFloat()),
+                    strokeWidth = 3f
+                )
+            }
+            // рычаг: в покое лежит почти горизонтально, при нажатии поднимается
+            val rad = Math.toRadians(10.0 + 52.0 * pull)
+            val end = Offset(pivot.x + (cos(rad) * len).toFloat(), pivot.y - (sin(rad) * len).toFloat())
+            drawLine(Color(0xFF8E8E9A), pivot, end, strokeWidth = 16f, cap = StrokeCap.Round)
+            drawLine(Color(0xFFD0D0DA), Offset(pivot.x, pivot.y - 3f), Offset(end.x, end.y - 3f), strokeWidth = 5f, cap = StrokeCap.Round)
+            // резиновая рукоять и кнопка на торце
+            val grip = Offset(pivot.x + (cos(rad) * len * 0.58f).toFloat(), pivot.y - (sin(rad) * len * 0.58f).toFloat())
+            drawLine(Color(0xFF0B0B0E), grip, end, strokeWidth = 30f, cap = StrokeCap.Round)
+            drawCircle(if (down) Color(0xFFFF3B30) else Color(0xFF9A1E18), radius = 10f, center = end)
+            // шарнир
+            drawCircle(Color(0xFF5A5A66), radius = 14f, center = pivot)
+            drawCircle(Color(0xFF18181E), radius = 6f, center = pivot)
         }
+        Text(
+            "РУЧНИК · A", color = if (down) Color(0xFFFF6B60) else Color(0xFF8A8A98), fontSize = 10.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
+        )
     }
 }

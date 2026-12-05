@@ -235,14 +235,9 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RoundBtn("A", 0, link, Color(0xFF6CC04A), 46.dp)
-                PillBtn("LB", 4, link, 84.dp, 40.dp, 16)
-            }
-            FloatingStick(
-                Modifier.fillMaxWidth().weight(1f).padding(top = 10.dp),
-                if (stickMode) "ЛЕВЫЙ СТИК · РУЛЬ" else "ПРАВЫЙ СТИК · КАМЕРА"
-            ) { x, y ->
+            PillBtn("LB", 4, link, 100.dp, 40.dp, 16)
+            HandbrakeLever(link, Modifier.align(Alignment.Start).padding(top = 10.dp))
+            FloatingStick(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) { x, y ->
                 link.stickX = x
                 link.stickY = y
             }
