@@ -154,6 +154,8 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
         stickMode = stick
         link.stickMode = stick
         link.value = 0f
+        link.stickX = 0f
+        link.stickY = 0f
         prefs.edit().putBoolean("stickMode", stick).apply()
     }
 
@@ -197,7 +199,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
             sent = link.sent
             rtt = link.rttMs
             err = link.error
-            angle = steering.angle
+            angle = if (link.stickMode) link.stickX * 90f else steering.angle
             hz = steering.hz
             upZ = steering.upZ
         }
@@ -237,7 +239,13 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
                 RoundBtn("A", 0, link, Color(0xFF6CC04A), 46.dp)
                 PillBtn("LB", 4, link, 84.dp, 40.dp, 16)
             }
-            DPad(link)
+            FloatingStick(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 10.dp),
+                if (stickMode) "ЛЕВЫЙ СТИК · РУЛЬ" else "ПРАВЫЙ СТИК · КАМЕРА"
+            ) { x, y ->
+                link.stickX = x
+                link.stickY = y
+            }
         }
 
         // центр: статус, шкала, мышь
@@ -282,8 +290,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
 
             Row(Modifier.weight(0.52f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillBtn("BACK", 6, link, 58.dp, 30.dp, 11)
-                if (stickMode) VirtualStick(Modifier.weight(1f).height(76.dp)) { link.value = it }
-                else SteeringGauge(angle, abs(upZ) > 0.6f, Modifier.size(150.dp))
+                SteeringGauge(angle, abs(upZ) > 0.6f && !stickMode, Modifier.size(150.dp))
                 PillBtn("START", 7, link, 58.dp, 30.dp, 11)
             }
 
@@ -303,6 +310,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             PillBtn("RB", 5, link, 100.dp, 40.dp, 16)
+            DPad(link)
             AbxyCluster(link)
         }
 

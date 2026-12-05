@@ -152,6 +152,9 @@ public partial class MainWindow : Window
         for (int i = 0; i < extraNames.Length; i++)
             if ((b & (1 << (6 + i))) != 0) pressed.Add(extraNames[i]);
         TxtExtra.Text = pressed.Count > 0 ? "Нажато: " + string.Join(", ", pressed) : "";
+        TxtStick.Text = e.StickMode
+            ? (e.StickY != 0f ? $"Левый стик Y (меню): {e.StickY * 100f:F0}%" : "")
+            : (e.StickX != 0f || e.StickY != 0f ? $"Правый стик (камера): X {e.StickX * 100f:F0}%, Y {e.StickY * 100f:F0}%" : "");
 
         TxtRumble.Text = $"Вибрация от игры: большой мотор {e.RumbleLarge}, малый {e.RumbleSmall}";
 

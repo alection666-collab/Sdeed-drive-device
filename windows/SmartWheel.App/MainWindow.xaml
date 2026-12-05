@@ -72,6 +72,7 @@
                             <Border x:Name="B5" Margin="3" Height="42" CornerRadius="8" Background="#333333"><TextBlock Text="RB" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                         </UniformGrid>
                         <TextBlock x:Name="TxtExtra" Margin="0,6,0,0" Foreground="#FF9A5A"/>
+                        <TextBlock x:Name="TxtStick" Margin="0,2,0,0" Foreground="#FF9A5A"/>
                     </StackPanel>
                 </Border>
 

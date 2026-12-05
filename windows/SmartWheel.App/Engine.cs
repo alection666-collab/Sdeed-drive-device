@@ -67,6 +67,7 @@ public sealed class Engine : IDisposable
     public double MaxGapMs;
     public long Lost, Spikes;
     public volatile bool StickMode;           // руль идёт с виртуального стика телефона
+    public float StickX, StickY;              // плавающий стик телефона, -1..1
     public byte RumbleLarge, RumbleSmall;   // вибрация, которую игра шлёт геймпаду
     long _testRumbleUntil;
 
@@ -166,10 +167,14 @@ public sealed class Engine : IDisposable
             byte thr = data[16];
             byte brk = data[17];
             ushort btn = BitConverter.ToUInt16(data, 18);
-            short mdx = BitConverter.ToInt16(data, 20);
-            short mdy = BitConverter.ToInt16(data, 22);
-            bool stick = data[3] == 1; // тип пакета 1: значение руля уже -1..1 (виртуальный стик)
+            int mdx = (sbyte)data[20];
+            int mdy = (sbyte)data[21];
+            float sx = Math.Max(-1f, (sbyte)data[22] / 127f);
+            float sy = Math.Max(-1f, (sbyte)data[23] / 127f);
+            bool stick = data[3] == 1; // тип 1: стик-режим (левый стик: X = руль, Y = меню); тип 0: гироскоп + правый стик (камера)
             StickMode = stick;
+            StickX = sx;
+            StickY = sy;
 
             bool newSession = _first || (seq < _last && _last - seq > 100);
             if (newSession)
@@ -188,14 +193,16 @@ public sealed class Engine : IDisposable
                 if (gapUs > Interlocked.Read(ref _maxGapUs)) Interlocked.Exchange(ref _maxGapUs, gapUs);
             }
 
-            RawAngle = angle;
+            RawAngle = stick ? sx : angle;
             Interlocked.Increment(ref _window);
             Interlocked.Exchange(ref _lastTick, Environment.TickCount64);
             _idleApplied = false;
 
             if (!TestMode)
             {
-                ApplyOutput(ProcessSteer(angle, stick, Math.Min(dtMs, 100.0)), thr, brk, btn);
+                float steerOut = ProcessSteer(stick ? sx : angle, stick, Math.Min(dtMs, 100.0));
+                if (stick) ApplyOutput(steerOut, thr, brk, btn, sy, 0f, 0f);
+                else ApplyOutput(steerOut, thr, brk, btn, 0f, sx, sy);
                 ApplyMouse(mdx, mdy, btn);
             }
 
@@ -208,7 +215,7 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Сенсорное поле телефона -> курсор мыши, биты 14/15 -> ЛКМ/ПКМ.</summary>
-    void ApplyMouse(short dx, short dy, ushort btn)
+    void ApplyMouse(int dx, int dy, ushort btn)
     {
         if (dx != 0 || dy != 0)
         {
@@ -260,14 +267,19 @@ public sealed class Engine : IDisposable
         return Math.Clamp(_filt, -1f, 1f);
     }
 
-    void ApplyOutput(float steer, byte thr, byte brk, ushort btn)
+    static short ToAxis(float v) => (short)Math.Clamp((int)Math.Round(v * 32767f), -32767, 32767);
+
+    void ApplyOutput(float steer, byte thr, byte brk, ushort btn, float ly = 0f, float rx = 0f, float ry = 0f)
     {
         Steer = steer; Throttle = thr; Brake = brk; Buttons = btn;
         if (_pad == null) return;
-        short axis = (short)Math.Clamp((int)Math.Round(steer * 32767f), -32767, 32767);
+        short axis = ToAxis(steer);
         lock (_padLock)
         {
             _pad.SetAxisValue(Xbox360Axis.LeftThumbX, axis);
+            _pad.SetAxisValue(Xbox360Axis.LeftThumbY, ToAxis(ly));
+            _pad.SetAxisValue(Xbox360Axis.RightThumbX, ToAxis(rx));
+            _pad.SetAxisValue(Xbox360Axis.RightThumbY, ToAxis(ry));
             _pad.SetSliderValue(Xbox360Slider.RightTrigger, thr);
             _pad.SetSliderValue(Xbox360Slider.LeftTrigger, brk);
             for (int i = 0; i < ButtonMap.Length; i++)

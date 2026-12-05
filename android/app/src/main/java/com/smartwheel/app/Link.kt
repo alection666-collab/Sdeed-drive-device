@@ -16,7 +16,8 @@ import kotlin.math.roundToInt
 /**
  * Отправка состояния на ПК ~100 раз в секунду: по UDP (Wi-Fi / USB-модем) или по Bluetooth (RFCOMM).
  * Пакет 24 байта (little-endian): 'S','W', версия=2, тип=0, seq u32, время_мкс u32,
- * руль float (градусы), газ u8, тормоз u8, кнопки u16, мышь dx i16, мышь dy i16.
+ * руль float (градусы), газ u8, тормоз u8, кнопки u16, мышь dx i8, мышь dy i8, стик X i8, стик Y i8.
+ * Тип 0 (гироскоп): стик = правый стик (камера). Тип 1 (стик-режим): стик = левый (X = руль, Y = меню).
  * Кнопки (биты): 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 Back, 7 Start, 8 Up, 9 Down, 10 Left, 11 Right,
  * 12 L3, 13 R3, 14 мышь ЛКМ, 15 мышь ПКМ.
  * ПК отвечает эхом на каждый пакет: по нему считаем задержку.
@@ -38,6 +39,8 @@ class Link {
 
     @Volatile var value = 0f      // угол руля, градусы (в режиме стика: -1..1)
     @Volatile var stickMode = false // true: руль с виртуального стика, тип пакета = 1
+    @Volatile var stickX = 0f       // плавающий стик -1..1, вправо = +
+    @Volatile var stickY = 0f       // плавающий стик -1..1, вверх = +
     @Volatile var throttle = 0f   // газ 0..1
     @Volatile var brake = 0f      // тормоз 0..1
     @Volatile private var buttons = 0
@@ -95,13 +98,15 @@ class Link {
         var dx = 0
         var dy = 0
         synchronized(mouseLock) {
-            dx = mx.roundToInt().coerceIn(-32000, 32000)
-            dy = my.roundToInt().coerceIn(-32000, 32000)
+            dx = mx.roundToInt().coerceIn(-127, 127)
+            dy = my.roundToInt().coerceIn(-127, 127)
             mx -= dx
             my -= dy
         }
-        buf.putShort(dx.toShort())
-        buf.putShort(dy.toShort())
+        buf.put(dx.toByte())
+        buf.put(dy.toByte())
+        buf.put((stickX * 127f).roundToInt().coerceIn(-127, 127).toByte())
+        buf.put((stickY * 127f).roundToInt().coerceIn(-127, 127).toByte())
     }
 
     private fun handleEcho(rb: ByteArray, len: Int) {

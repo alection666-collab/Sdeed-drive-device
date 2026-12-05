@@ -36,11 +36,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -226,7 +229,7 @@ private fun DPadKey(arrow: String, bit: Int, link: Link, modifier: Modifier) {
     var down by remember { mutableStateOf(false) }
     Box(
         modifier
-            .size(44.dp)
+            .size(40.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (down) Orange else Color(0xFF22222A))
             .border(1.5.dp, Color(0xFF4A4A56), RoundedCornerShape(10.dp))
@@ -247,7 +250,7 @@ private fun DPadKey(arrow: String, bit: Int, link: Link, modifier: Modifier) {
 /** Крестовина D-pad (биты 8..11: вверх, вниз, влево, вправо). */
 @Composable
 fun DPad(link: Link) {
-    Box(Modifier.size(136.dp)) {
+    Box(Modifier.size(124.dp)) {
         DPadKey("▲", 8, link, Modifier.align(Alignment.TopCenter))
         DPadKey("▼", 9, link, Modifier.align(Alignment.BottomCenter))
         DPadKey("◀", 10, link, Modifier.align(Alignment.CenterStart))
@@ -343,37 +346,46 @@ fun MousePad(link: Link, modifier: Modifier) {
     }
 }
 
-/** Виртуальный стик: ведите пальцем влево-вправо, после отпускания возвращается в центр. Значение -1..1. */
+/**
+ * Плавающий стик 360°: появляется там, где коснулись зоны, и работает как настоящий джойстик.
+ * onValue(x, y): -1..1, вправо и вверх = положительные значения. При отпускании возвращается (0, 0).
+ */
 @Composable
-fun VirtualStick(modifier: Modifier, onValue: (Float) -> Unit) {
-    var x by remember { mutableFloatStateOf(0f) }
+fun FloatingStick(modifier: Modifier, label: String, onValue: (Float, Float) -> Unit) {
+    val radiusPx = with(LocalDensity.current) { 54.dp.toPx() }
     var active by remember { mutableStateOf(false) }
-    val shown by animateFloatAsState(
-        x,
-        animationSpec = if (active) snap() else spring(dampingRatio = 0.55f, stiffness = 600f),
-        label = "stick"
-    )
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var knob by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xFF13131A))
-            .border(2.dp, if (active) Orange else Color(0xFF3A3A45), RoundedCornerShape(50))
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x12FFFFFF))
+            .border(1.5.dp, if (active) Orange else Color(0xFF30303A), RoundedCornerShape(18.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.pressed }
                         if (ch != null) {
-                            active = true
-                            val half = size.width / 2f
-                            val travel = (half - size.height / 2f).coerceAtLeast(1f)
-                            val f = ((ch.position.x - half) / travel).coerceIn(-1f, 1f)
-                            x = f
-                            onValue(f)
-                        } else if (active || x != 0f) {
+                            if (!active) {
+                                active = true
+                                val maxX = (size.width - radiusPx).coerceAtLeast(radiusPx)
+                                val maxY = (size.height - radiusPx).coerceAtLeast(radiusPx)
+                                origin = Offset(ch.position.x.coerceIn(radiusPx, maxX), ch.position.y.coerceIn(radiusPx, maxY))
+                            }
+                            var dx = ch.position.x - origin.x
+                            var dy = ch.position.y - origin.y
+                            val len = hypot(dx, dy)
+                            if (len > radiusPx) {
+                                dx *= radiusPx / len
+                                dy *= radiusPx / len
+                            }
+                            knob = Offset(dx, dy)
+                            onValue(dx / radiusPx, -dy / radiusPx)
+                        } else if (active) {
                             active = false
-                            x = 0f
-                            onValue(0f)
+                            knob = Offset.Zero
+                            onValue(0f, 0f)
                         }
                         ev.changes.forEach { it.consume() }
                     }
@@ -382,31 +394,39 @@ fun VirtualStick(modifier: Modifier, onValue: (Float) -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val travel = w / 2f - h / 2f
-            for (i in -4..4) {
-                val xx = w / 2f + i / 4f * travel
-                val c = if (i == 0) Color(0xFFE8E8F0) else Color(0xFF55555F)
-                val sw = if (i == 0) 3f else 2f
-                drawLine(c, Offset(xx, h * 0.14f), Offset(xx, h * 0.26f), strokeWidth = sw)
-                drawLine(c, Offset(xx, h * 0.74f), Offset(xx, h * 0.86f), strokeWidth = sw)
+            if (active) {
+                drawCircle(Color(0x33FFFFFF), radius = radiusPx, center = origin)
+                drawCircle(Orange.copy(alpha = 0.9f), radius = radiusPx, center = origin, style = Stroke(width = 4f))
+                for (i in 0 until 8) {
+                    val a = i * Math.PI / 4.0
+                    val r1 = radiusPx * 0.80f
+                    val r2 = radiusPx * 0.94f
+                    drawLine(
+                        Color(0x88FFFFFF),
+                        Offset(origin.x + (cos(a) * r1).toFloat(), origin.y + (sin(a) * r1).toFloat()),
+                        Offset(origin.x + (cos(a) * r2).toFloat(), origin.y + (sin(a) * r2).toFloat()),
+                        strokeWidth = 3f
+                    )
+                }
+                val kr = radiusPx * 0.42f
+                val kc = origin + knob
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0xFF70707E), Color(0xFF20202A)), center = kc - Offset(kr * 0.3f, kr * 0.3f), radius = kr * 1.5f),
+                    radius = kr, center = kc
+                )
+                drawCircle(Orange, radius = kr, center = kc, style = Stroke(width = 4f))
             }
-            val kx = w / 2f + shown * travel
-            val kr = h / 2f - 8f
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(Color(0xFF4F4F5C), Color(0xFF1B1B22)),
-                    center = Offset(kx - kr * 0.3f, h / 2f - kr * 0.3f), radius = kr * 1.4f
-                ),
-                radius = kr, center = Offset(kx, h / 2f)
-            )
-            drawCircle(if (active) Orange else Color(0xFF6A6A78), radius = kr, center = Offset(kx, h / 2f), style = Stroke(width = 4f))
-            drawCircle(Color(0x22FFFFFF), radius = kr * 0.45f, center = Offset(kx - kr * 0.25f, h / 2f - kr * 0.25f))
         }
-        Text(
-            "СТИК", color = Color(0xFF5A5A68), fontSize = 10.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp)
-        )
+        if (active) {
+            Text(
+                label, color = Color(0xFF8A8A98), fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+            )
+        } else {
+            Text(
+                label + "\nкоснитесь зоны", color = Color(0xFF5A5A68), fontSize = 11.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+            )
+        }
     }
 }
