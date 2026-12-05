@@ -36,7 +36,8 @@ class Link {
     @Volatile var rttMs = -1f
     @Volatile var error: String? = null
 
-    @Volatile var value = 0f      // угол руля, градусы
+    @Volatile var value = 0f      // угол руля, градусы (в режиме стика: -1..1)
+    @Volatile var stickMode = false // true: руль с виртуального стика, тип пакета = 1
     @Volatile var throttle = 0f   // газ 0..1
     @Volatile var brake = 0f      // тормоз 0..1
     @Volatile private var buttons = 0
@@ -84,7 +85,7 @@ class Link {
 
     private fun fill(buf: ByteBuffer, seq: Int) {
         buf.clear()
-        buf.put('S'.code.toByte()).put('W'.code.toByte()).put(2).put(0)
+        buf.put('S'.code.toByte()).put('W'.code.toByte()).put(2).put((if (stickMode) 1 else 0).toByte())
         buf.putInt(seq)
         buf.putInt((System.nanoTime() / 1000).toInt())
         buf.putFloat(value)

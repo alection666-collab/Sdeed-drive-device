@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                    else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifiLock = wm.createWifiLock(mode, "smartwheel").apply { setReferenceCounted(false) }
-        steering.onAngle = { link.value = it }
+        steering.onAngle = { if (!link.stickMode) link.value = it }
 
         rumble = Rumble(this)
         val sp = getSharedPreferences("sw", 0)
@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         rumble.strength = sp.getFloat("rumbleStr", 1f)
         rumble.source = { link.rumbleLevel() }
         steering.sensitivity = sp.getFloat("sens", 1f)
+        link.stickMode = sp.getBoolean("stickMode", false)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -148,6 +149,13 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
     var sens by remember { mutableFloatStateOf(steering.sensitivity) }
     var rumbleOn by remember { mutableStateOf(rumble.enabled) }
     var rumbleStr by remember { mutableFloatStateOf(rumble.strength) }
+    var stickMode by remember { mutableStateOf(link.stickMode) }
+    fun setMode(stick: Boolean) {
+        stickMode = stick
+        link.stickMode = stick
+        link.value = 0f
+        prefs.edit().putBoolean("stickMode", stick).apply()
+    }
 
     fun hasBtPermission(): Boolean =
         Build.VERSION.SDK_INT < 31 ||
@@ -225,7 +233,10 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            PillBtn("LB", 4, link, 100.dp, 40.dp, 16)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundBtn("A", 0, link, Color(0xFF6CC04A), 46.dp)
+                PillBtn("LB", 4, link, 84.dp, 40.dp, 16)
+            }
             DPad(link)
         }
 
@@ -250,6 +261,18 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
                 ) { Text(if (running) "СТОП" else "СТАРТ", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 Box(
                     Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (stickMode) Orange else Color(0xFF22222A))
+                        .clickable { setMode(!stickMode) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        if (stickMode) "СТИК" else "ГИРО", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = if (stickMode) Color.Black else Color(0xFFDDDDE6)
+                    )
+                }
+                Box(
+                    Modifier
                         .clip(CircleShape)
                         .background(Color(0xFF22222A))
                         .clickable { showSettings = true }
@@ -259,7 +282,8 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
 
             Row(Modifier.weight(0.52f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillBtn("BACK", 6, link, 58.dp, 30.dp, 11)
-                SteeringGauge(angle, abs(upZ) > 0.6f, Modifier.size(150.dp))
+                if (stickMode) VirtualStick(Modifier.weight(1f).height(76.dp)) { link.value = it }
+                else SteeringGauge(angle, abs(upZ) > 0.6f, Modifier.size(150.dp))
                 PillBtn("START", 7, link, 58.dp, 30.dp, 11)
             }
 

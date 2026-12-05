@@ -66,6 +66,7 @@ public sealed class Engine : IDisposable
     public int PacketsPerSec;
     public double MaxGapMs;
     public long Lost, Spikes;
+    public volatile bool StickMode;           // руль идёт с виртуального стика телефона
     public byte RumbleLarge, RumbleSmall;   // вибрация, которую игра шлёт геймпаду
     long _testRumbleUntil;
 
@@ -167,6 +168,8 @@ public sealed class Engine : IDisposable
             ushort btn = BitConverter.ToUInt16(data, 18);
             short mdx = BitConverter.ToInt16(data, 20);
             short mdy = BitConverter.ToInt16(data, 22);
+            bool stick = data[3] == 1; // тип пакета 1: значение руля уже -1..1 (виртуальный стик)
+            StickMode = stick;
 
             bool newSession = _first || (seq < _last && _last - seq > 100);
             if (newSession)
@@ -192,7 +195,7 @@ public sealed class Engine : IDisposable
 
             if (!TestMode)
             {
-                ApplyOutput(ProcessSteer(angle, Math.Min(dtMs, 100.0)), thr, brk, btn);
+                ApplyOutput(ProcessSteer(angle, stick, Math.Min(dtMs, 100.0)), thr, brk, btn);
                 ApplyMouse(mdx, mdy, btn);
             }
 
@@ -236,9 +239,11 @@ public sealed class Engine : IDisposable
     }
 
     /// <summary>Угол -> руль -1..1: инверсия, мёртвая зона, кривая, сглаживание.</summary>
-    float ProcessSteer(float angle, double dtMs)
+    float ProcessSteer(float value, bool normalized, double dtMs)
     {
-        float x = Math.Clamp(angle / Math.Max(5f, _s.MaxAngle), -1f, 1f);
+        float x = normalized
+            ? Math.Clamp(value, -1f, 1f)
+            : Math.Clamp(value / Math.Max(5f, _s.MaxAngle), -1f, 1f);
         if (_s.Invert) x = -x;
 
         float dz = Math.Clamp(_s.Deadzone / 100f, 0f, 0.9f);

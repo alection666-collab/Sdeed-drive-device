@@ -1,6 +1,8 @@
 package com.smartwheel.app
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -338,5 +340,73 @@ fun MousePad(link: Link, modifier: Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Text("МЫШЬ", color = Color(0xFF6A6A78), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Виртуальный стик: ведите пальцем влево-вправо, после отпускания возвращается в центр. Значение -1..1. */
+@Composable
+fun VirtualStick(modifier: Modifier, onValue: (Float) -> Unit) {
+    var x by remember { mutableFloatStateOf(0f) }
+    var active by remember { mutableStateOf(false) }
+    val shown by animateFloatAsState(
+        x,
+        animationSpec = if (active) snap() else spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "stick"
+    )
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF13131A))
+            .border(2.dp, if (active) Orange else Color(0xFF3A3A45), RoundedCornerShape(50))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.pressed }
+                        if (ch != null) {
+                            active = true
+                            val half = size.width / 2f
+                            val travel = (half - size.height / 2f).coerceAtLeast(1f)
+                            val f = ((ch.position.x - half) / travel).coerceIn(-1f, 1f)
+                            x = f
+                            onValue(f)
+                        } else if (active || x != 0f) {
+                            active = false
+                            x = 0f
+                            onValue(0f)
+                        }
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val travel = w / 2f - h / 2f
+            for (i in -4..4) {
+                val xx = w / 2f + i / 4f * travel
+                val c = if (i == 0) Color(0xFFE8E8F0) else Color(0xFF55555F)
+                val sw = if (i == 0) 3f else 2f
+                drawLine(c, Offset(xx, h * 0.14f), Offset(xx, h * 0.26f), strokeWidth = sw)
+                drawLine(c, Offset(xx, h * 0.74f), Offset(xx, h * 0.86f), strokeWidth = sw)
+            }
+            val kx = w / 2f + shown * travel
+            val kr = h / 2f - 8f
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0xFF4F4F5C), Color(0xFF1B1B22)),
+                    center = Offset(kx - kr * 0.3f, h / 2f - kr * 0.3f), radius = kr * 1.4f
+                ),
+                radius = kr, center = Offset(kx, h / 2f)
+            )
+            drawCircle(if (active) Orange else Color(0xFF6A6A78), radius = kr, center = Offset(kx, h / 2f), style = Stroke(width = 4f))
+            drawCircle(Color(0x22FFFFFF), radius = kr * 0.45f, center = Offset(kx - kr * 0.25f, h / 2f - kr * 0.25f))
+        }
+        Text(
+            "СТИК", color = Color(0xFF5A5A68), fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp)
+        )
     }
 }

@@ -133,7 +133,7 @@ public partial class MainWindow : Window
 
         float steer = e.Steer;
         SteerBar.Value = steer;
-        TxtAngle.Text = $"Угол телефона: {e.RawAngle:F1}°";
+        TxtAngle.Text = e.StickMode ? $"Виртуальный стик: {e.RawAngle * 100f:F0}%" : $"Угол телефона: {e.RawAngle:F1}°";
         TxtSteer.Text = $"Руль после обработки: {steer * 100f:F0}%   (ось {(int)Math.Round(steer * 32767f)})";
 
         BrkBar.Value = e.Brake;
