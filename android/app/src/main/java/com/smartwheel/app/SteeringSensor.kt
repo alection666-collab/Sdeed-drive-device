@@ -25,6 +25,8 @@ class SteeringSensor(context: Context) : SensorEventListener {
     /** Частота обновления датчика, Гц. */
     @Volatile var hz = 0
     @Volatile var invert = false
+    /** Множитель чувствительности: чем больше, тем меньше нужно поворачивать телефон. */
+    @Volatile var sensitivity = 1f
     @Volatile var onAngle: ((Float) -> Unit)? = null
 
     @Volatile private var rawDeg = 0f
@@ -52,6 +54,7 @@ class SteeringSensor(context: Context) : SensorEventListener {
         while (a > 180f) a -= 360f
         while (a < -180f) a += 360f
         if (invert) a = -a
+        a *= sensitivity
         angle = a
         onAngle?.invoke(a)
 

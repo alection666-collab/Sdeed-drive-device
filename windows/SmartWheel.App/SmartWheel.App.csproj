@@ -7,7 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SmartWheel</AssemblyName>
     <RootNamespace>SmartWheel</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.*" />
   </ItemGroup>

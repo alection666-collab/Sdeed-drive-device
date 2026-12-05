@@ -1,7 +1,7 @@
 <Window x:Class="SmartWheel.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SMART WHEEL" Width="1040" Height="780" MinWidth="920" MinHeight="700"
+        Title="SMART WHEEL" Icon="app.ico" Width="1040" Height="780" MinWidth="920" MinHeight="700"
         Background="#121212" Foreground="#EEEEEE" FontSize="14"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
@@ -79,6 +79,7 @@
                     <StackPanel>
                         <TextBlock Text="Связь" FontWeight="Bold"/>
                         <TextBlock x:Name="TxtStats" Margin="0,6,0,6"/>
+                        <TextBlock x:Name="TxtRumble" Margin="0,0,0,6"/>
                         <TextBlock x:Name="TxtBt" Margin="0,0,0,6" TextWrapping="Wrap"/>
                         <TextBlock x:Name="TxtIps"/>
                     </StackPanel>
@@ -130,6 +131,7 @@
                             <ToggleButton x:Name="TB4" Content="LB" Margin="2" Height="32" Click="OnTestButton"/>
                             <ToggleButton x:Name="TB5" Content="RB" Margin="2" Height="32" Click="OnTestButton"/>
                         </UniformGrid>
+                        <Button Content="Проверить вибрацию на телефоне" Margin="0,10,0,0" Padding="8,4" HorizontalAlignment="Left" Click="OnTestRumble"/>
                         <TextBlock Text="Откройте joy.cpl (Win+R), чтобы увидеть оси и кнопки в Windows." Foreground="#9E9E9E" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>

@@ -42,6 +42,17 @@ class Link {
     @Volatile private var buttons = 0
     @Volatile private var echoed = 0L
 
+    // Вибрация от игры: ПК кладёт значения моторов геймпада в байты 16 и 17 эха
+    @Volatile var rumbleLarge = 0
+    @Volatile var rumbleSmall = 0
+    @Volatile private var lastEchoTime = 0L
+
+    /** Текущая сила вибрации 0..255; 0, если связи нет или эхо давно не приходило. */
+    fun rumbleLevel(): Int {
+        if (!running || android.os.SystemClock.elapsedRealtime() - lastEchoTime > 300) return 0
+        return maxOf(rumbleLarge, rumbleSmall)
+    }
+
     private val mouseLock = Any()
     private var mx = 0f
     private var my = 0f
@@ -98,6 +109,9 @@ class Link {
             val nowUs = (System.nanoTime() / 1000).toInt()
             rttMs = (nowUs - sentUs) / 1000f
             echoed++
+            rumbleLarge = rb[16].toInt() and 0xFF
+            rumbleSmall = rb[17].toInt() and 0xFF
+            lastEchoTime = android.os.SystemClock.elapsedRealtime()
         }
     }
 

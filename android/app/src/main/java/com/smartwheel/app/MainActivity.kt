@@ -39,6 +39,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +73,7 @@ import kotlin.math.abs
 class MainActivity : ComponentActivity() {
     private val link = Link()
     private lateinit var steering: SteeringSensor
+    private lateinit var rumble: Rumble
     private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,9 +92,16 @@ class MainActivity : ComponentActivity() {
         wifiLock = wm.createWifiLock(mode, "smartwheel").apply { setReferenceCounted(false) }
         steering.onAngle = { link.value = it }
 
+        rumble = Rumble(this)
+        val sp = getSharedPreferences("sw", 0)
+        rumble.enabled = sp.getBoolean("rumbleOn", true)
+        rumble.strength = sp.getFloat("rumbleStr", 1f)
+        rumble.source = { link.rumbleLevel() }
+        steering.sensitivity = sp.getFloat("sens", 1f)
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) { WheelScreen(link, steering) }
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) { WheelScreen(link, steering, rumble) }
             }
         }
     }
@@ -100,19 +109,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         steering.start()
+        rumble.start()
         wifiLock?.acquire()
     }
 
     override fun onPause() {
         super.onPause()
         steering.stop()
+        rumble.stop()
         wifiLock?.release()
         link.stop() // не шлём устаревшее состояние, если приложение свернули
     }
 }
 
 @Composable
-fun WheelScreen(link: Link, steering: SteeringSensor) {
+fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("sw", 0) }
     val adapter: BluetoothAdapter? = remember {
@@ -134,6 +145,9 @@ fun WheelScreen(link: Link, steering: SteeringSensor) {
     var hz by remember { mutableIntStateOf(0) }
     var upZ by remember { mutableFloatStateOf(0f) }
     var invert by remember { mutableStateOf(steering.invert) }
+    var sens by remember { mutableFloatStateOf(steering.sensitivity) }
+    var rumbleOn by remember { mutableStateOf(rumble.enabled) }
+    var rumbleStr by remember { mutableFloatStateOf(rumble.strength) }
 
     fun hasBtPermission(): Boolean =
         Build.VERSION.SDK_INT < 31 ||
@@ -340,6 +354,41 @@ fun WheelScreen(link: Link, steering: SteeringSensor) {
                         )
                         Text("Инвертировать")
                     }
+                    Text("Чувствительность руля", fontWeight = FontWeight.Bold)
+                    Text(
+                        "×" + "%.1f".format(sens) + "  ·  полный руль при повороте телефона ≈ " + (90f / sens).toInt() + "° (при 90° в программе на ПК)",
+                        fontSize = 12.sp, color = Color(0xFF9A9AA8)
+                    )
+                    Slider(
+                        value = sens,
+                        onValueChange = { sens = Math.round(it * 10f) / 10f; steering.sensitivity = sens },
+                        onValueChangeFinished = { prefs.edit().putFloat("sens", sens).apply() },
+                        valueRange = 0.5f..3f
+                    )
+                    Text(
+                        "Чем больше, тем меньше нужно поворачивать телефон. Мёртвая зона, кривая и сглаживание настраиваются в программе на ПК.",
+                        fontSize = 12.sp, color = Color(0xFF9A9AA8)
+                    )
+                    Text("Вибрация (от игры: неровности, удары)", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = rumbleOn,
+                            onCheckedChange = {
+                                rumbleOn = it
+                                rumble.enabled = it
+                                prefs.edit().putBoolean("rumbleOn", it).apply()
+                            }
+                        )
+                        Text("Включить")
+                        Button(onClick = { rumble.test() }, modifier = Modifier.padding(start = 12.dp)) { Text("Проверить") }
+                    }
+                    Text("Сила: " + (rumbleStr * 100).toInt() + "%", fontSize = 12.sp, color = Color(0xFF9A9AA8))
+                    Slider(
+                        value = rumbleStr,
+                        onValueChange = { rumbleStr = it; rumble.strength = it },
+                        onValueChangeFinished = { prefs.edit().putFloat("rumbleStr", rumbleStr).apply() },
+                        valueRange = 0.1f..1f
+                    )
                     Text("Датчик: $hz Гц   ·   пакетов: $sent", fontSize = 12.sp, color = Color(0xFF9A9AA8))
                 }
             }

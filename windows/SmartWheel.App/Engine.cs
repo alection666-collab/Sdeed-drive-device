@@ -66,6 +66,17 @@ public sealed class Engine : IDisposable
     public int PacketsPerSec;
     public double MaxGapMs;
     public long Lost, Spikes;
+    public byte RumbleLarge, RumbleSmall;   // вибрация, которую игра шлёт геймпаду
+    long _testRumbleUntil;
+
+    /// <summary>Проверка вибрации телефона без игры.</summary>
+    public void TestRumble(int ms) => Interlocked.Exchange(ref _testRumbleUntil, Environment.TickCount64 + ms);
+
+    void OnFeedback(object sender, Xbox360FeedbackReceivedEventArgs e)
+    {
+        RumbleLarge = e.LargeMotor;
+        RumbleSmall = e.SmallMotor;
+    }
 
     // --- Тестовый режим: ручное управление из окна, телефон игнорируется ---
     public volatile bool TestMode;
@@ -82,6 +93,7 @@ public sealed class Engine : IDisposable
             _vigem = new ViGEmClient();
             _pad = _vigem.CreateXbox360Controller();
             _pad.AutoSubmitReport = false;
+            _pad.FeedbackReceived += OnFeedback;
             _pad.Connect();
         }
         catch (Exception ex)
@@ -183,6 +195,11 @@ public sealed class Engine : IDisposable
                 ApplyOutput(ProcessSteer(angle, Math.Min(dtMs, 100.0)), thr, brk, btn);
                 ApplyMouse(mdx, mdy, btn);
             }
+
+            // Вибрация уходит на телефон в эхо-ответе: байт 16 = большой мотор, байт 17 = малый
+            bool testRumble = Environment.TickCount64 < Interlocked.Read(ref _testRumbleUntil);
+            data[16] = testRumble ? (byte)200 : RumbleLarge;
+            data[17] = testRumble ? (byte)200 : RumbleSmall;
         }
         return true;
     }

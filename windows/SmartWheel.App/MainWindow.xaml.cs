@@ -89,6 +89,8 @@ public partial class MainWindow : Window
         ApplySettings();
     }
 
+    void OnTestRumble(object sender, RoutedEventArgs e) => _engine.TestRumble(700);
+
     // ---------- тестовый режим ----------
     void OnTestToggle(object sender, RoutedEventArgs e) => _engine.TestMode = ChkTest.IsChecked == true;
 
@@ -150,6 +152,8 @@ public partial class MainWindow : Window
         for (int i = 0; i < extraNames.Length; i++)
             if ((b & (1 << (6 + i))) != 0) pressed.Add(extraNames[i]);
         TxtExtra.Text = pressed.Count > 0 ? "Нажато: " + string.Join(", ", pressed) : "";
+
+        TxtRumble.Text = $"Вибрация от игры: большой мотор {e.RumbleLarge}, малый {e.RumbleSmall}";
 
         TxtStats.Text = $"{e.PacketsPerSec} пак/с    макс. пауза {e.MaxGapMs:F1} мс    потеряно {e.Lost}    рывков>50мс {e.Spikes}";
 
