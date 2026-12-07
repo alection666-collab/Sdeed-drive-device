@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private val link = Link()
     private lateinit var steering: SteeringSensor
     private lateinit var rumble: Rumble
+    private var resumeTick by mutableIntStateOf(0)
     private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +107,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) { WheelScreen(link, steering, rumble) }
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) { WheelScreen(link, steering, rumble, resumeTick) }
             }
         }
     }
@@ -112,6 +117,7 @@ class MainActivity : ComponentActivity() {
         steering.start()
         rumble.start()
         wifiLock?.acquire()
+        resumeTick++
     }
 
     override fun onPause() {
@@ -124,7 +130,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
+fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble, resumeTick: Int) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("sw", 0) }
     val adapter: BluetoothAdapter? = remember {
@@ -150,6 +156,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
     var rumbleOn by remember { mutableStateOf(rumble.enabled) }
     var rumbleStr by remember { mutableFloatStateOf(rumble.strength) }
     var stickMode by remember { mutableStateOf(link.stickMode) }
+    var autoConnect by remember { mutableStateOf(prefs.getBoolean("auto", true)) }
     fun setMode(stick: Boolean) {
         stickMode = stick
         link.stickMode = stick
@@ -157,6 +164,12 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
         link.stickX = 0f
         link.stickY = 0f
         prefs.edit().putBoolean("stickMode", stick).apply()
+    }
+
+    fun setRumble(on: Boolean) {
+        rumbleOn = on
+        rumble.enabled = on
+        prefs.edit().putBoolean("rumbleOn", on).apply()
     }
 
     fun hasBtPermission(): Boolean =
@@ -191,6 +204,15 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
         }
     }
 
+    fun canAutoStart(): Boolean =
+        if (transport == "udp") ip.isNotBlank()
+        else adapter != null && btGranted && adapter.isEnabled && pairedDevices().any { it.address == btAddr }
+
+    LaunchedEffect(resumeTick) {
+        delay(600)
+        if (autoConnect && !link.running && canAutoStart()) toggleConnection()
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             delay(50)
@@ -219,10 +241,16 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
         else -> Color(0xFF6A6A78)
     }
 
+    Box(Modifier.fillMaxSize()) {
+    Image(
+        painter = painterResource(R.drawable.bg_dashboard),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+    )
     Row(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B0F), Color(0xFF181821))))
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -258,20 +286,13 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (running) Color(0xFFB3261E) else Color(0xFF1F8F3A))
-                        .clickable { toggleConnection() }
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
-                ) { Text(if (running) "СТОП" else "СТАРТ", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (stickMode) Orange else Color(0xFF22222A))
-                        .clickable { setMode(!stickMode) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .background(if (rumbleOn) Orange else Color(0xFF22222A))
+                        .clickable { setRumble(!rumbleOn) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        if (stickMode) "СТИК" else "ГИРО", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        color = if (stickMode) Color.Black else Color(0xFFDDDDE6)
+                        if (rumbleOn) "ВИБРО ВКЛ" else "ВИБРО ВЫКЛ", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = if (rumbleOn) Color.Black else Color(0xFF9A9AA8)
                     )
                 }
                 Box(
@@ -312,6 +333,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
         // ГАЗ
         GasPedal(Modifier.weight(0.95f).fillMaxHeight()) { link.throttle = it }
     }
+    }
 
     if (showSettings) {
         AlertDialog(
@@ -320,6 +342,35 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
             title = { Text("Настройки") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { toggleConnection() },
+                            colors = ButtonDefaults.buttonColors(containerColor = if (running) Color(0xFFB3261E) else Color(0xFF1F8F3A))
+                        ) { Text(if (running) "СТОП" else "СТАРТ", fontWeight = FontWeight.Bold) }
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(ledColor))
+                        Text(statusText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = autoConnect,
+                            onCheckedChange = { autoConnect = it; prefs.edit().putBoolean("auto", it).apply() }
+                        )
+                        Text("Подключаться автоматически при запуске", fontSize = 13.sp)
+                    }
+
+                    Text("Режим руля", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!stickMode) Button(onClick = {}) { Text("Гироскоп") }
+                        else OutlinedButton(onClick = { setMode(false) }) { Text("Гироскоп") }
+                        if (stickMode) Button(onClick = {}) { Text("Виртуальный стик") }
+                        else OutlinedButton(onClick = { setMode(true) }) { Text("Виртуальный стик") }
+                    }
+                    Text(
+                        if (stickMode) "Стик слева работает как левый стик геймпада (X = руль, Y = меню)."
+                        else "Руль рулится наклоном телефона, стик слева работает как правый стик (камера).",
+                        fontSize = 12.sp, color = Color(0xFF9A9AA8)
+                    )
+
                     Text("Способ подключения", fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val pick = { t: String -> transport = t; prefs.edit().putString("transport", t).apply(); if (running) link.stop() }
@@ -400,11 +451,7 @@ fun WheelScreen(link: Link, steering: SteeringSensor, rumble: Rumble) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = rumbleOn,
-                            onCheckedChange = {
-                                rumbleOn = it
-                                rumble.enabled = it
-                                prefs.edit().putBoolean("rumbleOn", it).apply()
-                            }
+                            onCheckedChange = { setRumble(it) }
                         )
                         Text("Включить")
                         Button(onClick = { rumble.test() }, modifier = Modifier.padding(start = 12.dp)) { Text("Проверить") }
