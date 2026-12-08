@@ -184,7 +184,7 @@ class Link {
 
         thread(isDaemon = true, name = "sw-bt") {
             try {
-                adapter?.cancelDiscovery()
+                // отмена поиска не нужна (мы ничего не ищем) и на Android 12+ требует лишнее разрешение BLUETOOTH_SCAN
                 val sk = device.createRfcommSocketToServiceRecord(BT_UUID)
                 closer = { try { sk.close() } catch (_: Exception) {} }
                 sk.connect() // ждём, пока ПК ответит
