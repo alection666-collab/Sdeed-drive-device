@@ -271,55 +271,6 @@ fun AbxyCluster(link: Link) {
     }
 }
 
-/** Приборная шкала: стрелка показывает угол руля (±90°). */
-@Composable
-fun SteeringGauge(angle: Float, warning: Boolean, modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val r = min(cx, cy) - 6f
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF1E1E26), Color(0xFF0B0B0F)), center = Offset(cx, cy), radius = r), radius = r, center = Offset(cx, cy))
-            drawCircle(Color(0xFF50505C), radius = r, center = Offset(cx, cy), style = Stroke(width = 4f))
-
-            val needleDeg = (angle / 90f).coerceIn(-1.12f, 1.12f) * 135f
-            // цветная дуга от верха до стрелки
-            drawArc(
-                Orange, startAngle = -90f, sweepAngle = needleDeg, useCenter = false,
-                topLeft = Offset(cx - r + 12f, cy - r + 12f), size = Size((r - 12f) * 2f, (r - 12f) * 2f),
-                style = Stroke(width = 9f, cap = StrokeCap.Round)
-            )
-            // деления каждые 15° стрелки
-            for (i in -9..9) {
-                val a = Math.toRadians((i * 15.0 * 1.0) - 90.0)
-                val major = i % 3 == 0
-                val outer = r - 4f
-                val inner = r - (if (major) 20f else 12f)
-                drawLine(
-                    if (major) Color(0xFFE8E8F0) else Color(0xFF7A7A88),
-                    Offset(cx + (cos(a) * inner).toFloat(), cy + (sin(a) * inner).toFloat()),
-                    Offset(cx + (cos(a) * outer).toFloat(), cy + (sin(a) * outer).toFloat()),
-                    strokeWidth = if (major) 3f else 2f
-                )
-            }
-            // стрелка
-            val na = Math.toRadians(needleDeg - 90.0)
-            drawLine(
-                Color(0xFFFF3B30), Offset(cx, cy),
-                Offset(cx + (cos(na) * r * 0.72f).toFloat(), cy + (sin(na) * r * 0.72f).toFloat()),
-                strokeWidth = 5f, cap = StrokeCap.Round
-            )
-            drawCircle(Color(0xFF2A2A33), radius = 11f, center = Offset(cx, cy))
-        }
-        Text(
-            if (warning) "⚠" else "%.0f°".format(angle),
-            color = if (warning) Color(0xFFFFCC00) else Color(0xFFEDEDF5),
-            fontSize = 18.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)
-        )
-    }
-}
-
 /** Сенсорное поле: ведите пальцем, чтобы двигать курсор мыши на ПК; касание = клик левой кнопкой. */
 @Composable
 fun MousePad(link: Link, modifier: Modifier) {
